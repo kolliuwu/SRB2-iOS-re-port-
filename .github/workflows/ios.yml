@@ -2,7 +2,7 @@ name: iOS (unsigned IPA)
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -77,6 +77,10 @@ jobs:
       - name: Build SRB2.app and package unsigned IPA
         env:
           SRB2_IOS_BUILD_NUMBER: ${{ github.run_number }}
+          # Debug info and usable backtraces for crash hunting
+          CFLAGS: -g -fno-omit-frame-pointer
+          CXXFLAGS: -g -fno-omit-frame-pointer
+          OBJCFLAGS: -g -fno-omit-frame-pointer
         run: |
           if [ "$BUNDLE_ASSETS" = "1" ]; then
             ios/build-app.sh "$DEPS_PREFIX" dist "$ASSET_DIR"
@@ -91,6 +95,26 @@ jobs:
           mv dist/SRB2.ipa "dist/$NAME"
           echo "IPA_NAME=$NAME" >> "$GITHUB_ENV"
           ls -lh dist
+
+      - name: Extract debug symbols
+        continue-on-error: true
+        run: |
+          BIN=$(find . -type f -path '*SRB2.app/SRB2' | head -n 1)
+          if [ -z "$BIN" ]; then
+            echo "::warning::SRB2 binary not found"
+            exit 0
+          fi
+          mkdir -p symbols
+          cp "$BIN" symbols/SRB2
+          dsymutil "$BIN" -o symbols/SRB2.app.dSYM
+          dwarfdump --uuid symbols/SRB2.app.dSYM
+
+      - name: Upload debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: SRB2-symbols-${{ github.run_number }}
+          path: symbols
+          if-no-files-found: warn
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
